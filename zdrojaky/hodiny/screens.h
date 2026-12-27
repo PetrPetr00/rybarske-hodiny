@@ -18,6 +18,7 @@ struct View {
   uint16_t year, mv;
   int16_t water, wmin, wmax, box;             // desetiny stupne
   int8_t pct;
+  int16_t pct10;                              // desetiny procenta, jen na obrazovce Stav
   uint8_t estDay, estMon;
   int16_t estDays;                            // -1 = zatim nevim
   int16_t corr;                               // o kolik s se naposledy seridilo
@@ -152,7 +153,7 @@ static void render(const View &v, uint8_t *buf) {
       c.text(F_S, W / 2, 152, s, 1);
     }
   } else {
-    snprintf(s, sizeof s, "Baterie: %d %%  (%d,%02d V)", v.pct, v.mv / 1000, v.mv % 1000 / 10);
+    snprintf(s, sizeof s, "Baterie: %d,%d %%  (%d,%03d V)", v.pct10 / 10, v.pct10 % 10, v.mv / 1000, v.mv % 1000);
     c.text(F_S, 8, 52, s);
     if (v.estDays >= 0) snprintf(s, sizeof s, "Vydrží asi %d dní, do %d. %d.", v.estDays, v.estDay, v.estMon);
     else snprintf(s, sizeof s, "Výdrž: zatím se učí (pár dní)");

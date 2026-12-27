@@ -1,4 +1,4 @@
-// Rybarske hodiny - firmware v1.4
+// Rybarske hodiny - firmware v1.5
 // Deska: LaskaKit ESPink v3.6 (ESP32-S3 N16R8), DIP prepinac DISP: 1=ON, 2=OFF
 // Displej GDEY029T71H 168x384, hodiny DS3231 (I2C 0x68), voda DS18B20, tlacitko GPIO 4
 //
@@ -41,6 +41,7 @@ static uint8_t frameBuf[FB];
 RTC_DATA_ATTR static View cur, shown;
 RTC_DATA_ATTR static bool haveShown = false, timeOk = false, emptyMode = false, btnStuck = false;
 RTC_DATA_ATTR static time_t lastSync = 0, lastTry = 0, refTime = 0;
+RTC_DATA_ATTR static float mvAvg = 0;                 // vyhlazene napeti v mV, i zlomky
 RTC_DATA_ATTR static int refPct = -1, infoMin = 0, lastFullHour = -1;
 
 static struct tm lt;
@@ -202,12 +203,12 @@ static int16_t readWater(bool quick = false, bool *aborted = nullptr) {
 }
 
 // ---------- baterie ----------
-static int readBattery() {
+static float readBattery() {
   uint32_t s = 0;
-  for (int i = 0; i < 16; i++) s += analogReadMilliVolts(PIN_BAT);
-  return (int)(s / 16 * 1.769388f);
+  for (int i = 0; i < 64; i++) s += analogReadMilliVolts(PIN_BAT);
+  return s / 64.0f * 1.769388f;
 }
-static int8_t percent(int mv) {
+static float percent(float mv) {
   static const int V[] = {3300, 3500, 3600, 3680, 3740, 3770, 3800, 3850, 3920, 4000, 4080, 4170};
   static const int P[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
   if (mv <= V[0]) return 0;
@@ -215,11 +216,13 @@ static int8_t percent(int mv) {
     if (mv < V[i]) return P[i - 1] + (P[i] - P[i - 1]) * (mv - V[i - 1]) / (V[i] - V[i - 1]);
   return 100;
 }
-static void updateBattery(int mv) {
+static void updateBattery(float mv) {
   // vyhlazeni, aby procenta neskakala; vetsi zmena (nabijeni, vymena) plati hned
-  if (cur.mv && abs(mv - cur.mv) < 80) mv = (cur.mv * 7 + mv + 4) / 8;
-  cur.mv = mv;
-  cur.pct = percent(mv);
+  if (mvAvg > 0 && fabsf(mv - mvAvg) < 80) mv = (mvAvg * 7 + mv) / 8;
+  mvAvg = mv;
+  cur.mv = lroundf(mv);
+  cur.pct10 = lroundf(percent(mv) * 10);
+  cur.pct = cur.pct10 / 10;
   if (!timeOk) return;
   time_t now = time(nullptr);
   if (refPct < 0 || cur.pct > refPct || now < refTime) { refPct = cur.pct; refTime = now; cur.estDays = -1; }
@@ -498,7 +501,7 @@ static void sleepNow(uint64_t us, bool button) {
 
 void setup() {
   setCpuFrequencyMhz(80);
-  int mv = readBattery();                              // jeste pred zatezi
+  float mv = readBattery();                              // jeste pred zatezi
   pinMode(PIN_POWER, OUTPUT);
   digitalWrite(PIN_POWER, HIGH);
   rtc_gpio_deinit(PIN_BTN);
