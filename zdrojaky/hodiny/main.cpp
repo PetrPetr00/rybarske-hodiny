@@ -1,4 +1,4 @@
-// Rybarske hodiny - firmware v1.3
+// Rybarske hodiny - firmware v1.4
 // Deska: LaskaKit ESPink v3.6 (ESP32-S3 N16R8), DIP prepinac DISP: 1=ON, 2=OFF
 // Displej GDEY029T71H 168x384, hodiny DS3231 (I2C 0x68), voda DS18B20, tlacitko GPIO 4
 //
@@ -296,15 +296,30 @@ static bool connectKnown() {
   int n = WiFi.scanNetworks();
   for (int k = 0; k < 2; k++) {
     if (!s[k].length()) continue;
-    bool seen = false;
-    for (int i = 0; i < n; i++) if (WiFi.SSID(i) == s[k]) seen = true;
-    if (!seen) continue;
-    WiFi.begin(s[k].c_str(), p[k].c_str());
-    uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(50);
-    if (WiFi.status() == WL_CONNECTED) { strlcpy(cur.text, s[k].c_str(), sizeof cur.text); homeNet = k == 0; return true; }
-    WiFi.disconnect();
-    delay(100);
+    // vic AP se stejnym nazvem: vzit to s nejsilnejsim signalem
+    int best = -1;
+    for (int i = 0; i < n; i++)
+      if (WiFi.SSID(i) == s[k] && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+    if (best < 0) continue;
+    uint8_t mac[6];
+    memcpy(mac, WiFi.BSSID(best), 6);
+    int ch = WiFi.channel(best);
+    for (int t = 0; t < 2; t++) {                      // kdyz nejsilnejsi odmitne, zkusit kterekoli
+      if (t == 0) WiFi.begin(s[k].c_str(), p[k].c_str(), ch, mac);
+      else WiFi.begin(s[k].c_str(), p[k].c_str());
+      uint32_t t0 = millis();
+      while (WiFi.status() != WL_CONNECTED && millis() - t0 < (t ? 12000 : 8000)) delay(50);
+      if (WiFi.status() == WL_CONNECTED) {
+        strlcpy(cur.text, s[k].c_str(), sizeof cur.text);
+        homeNet = k == 0;
+        IPAddress ip = WiFi.localIP();
+        for (int i = 0; i < 4; i++) cur.ip[i] = ip[i];
+        cur.rssi = WiFi.RSSI();
+        return true;
+      }
+      WiFi.disconnect();
+      delay(100);
+    }
   }
   return false;
 }

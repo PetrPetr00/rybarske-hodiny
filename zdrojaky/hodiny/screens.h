@@ -23,6 +23,8 @@ struct View {
   int16_t corr;                               // o kolik s se naposledy seridilo
   uint8_t syD, syM, syH, syMi;                // posledni serizeni, syD=0 -> nikdy
   uint8_t live;                               // prave se meri voda
+  uint8_t ip[4];                              // posledni pripojeni, 0 = zatim nebylo
+  int8_t rssi;
   char text[34];                              // ssid / heslo / zprava
 };
 
@@ -151,15 +153,20 @@ static void render(const View &v, uint8_t *buf) {
     }
   } else {
     snprintf(s, sizeof s, "Baterie: %d %%  (%d,%02d V)", v.pct, v.mv / 1000, v.mv % 1000 / 10);
-    c.text(F_S, 8, 54, s);
+    c.text(F_S, 8, 52, s);
     if (v.estDays >= 0) snprintf(s, sizeof s, "Vydrží asi %d dní, do %d. %d.", v.estDays, v.estDay, v.estMon);
     else snprintf(s, sizeof s, "Výdrž: zatím se učí (pár dní)");
-    c.text(F_S, 8, 79, s);
+    c.text(F_S, 8, 73, s);
     if (v.syD) snprintf(s, sizeof s, "Seřízeno: %d. %d. v %d:%02d  (%+d s)", v.syD, v.syM, v.syH, v.syMi, v.corr);
     else snprintf(s, sizeof s, "Seřízeno: ještě ne");
-    c.text(F_S, 8, 104, s);
+    c.text(F_S, 8, 94, s);
     snprintf(s, sizeof s, "Wi-Fi: %s", v.hasNet ? v.text : "není uložená");
-    c.text(F_S, 8, 129, s);
-    c.text(F_S, 8, 155, "Podrž 5 s = Wi-Fi"); c.text(F_S, W - 8, 155, "v" FW_VER, 2);
+    c.text(F_S, 8, 115, s);
+    if (v.ip[0]) {
+      snprintf(s, sizeof s, "%d.%d.%d.%d, signál %s (%d)", v.ip[0], v.ip[1], v.ip[2], v.ip[3],
+               v.rssi >= -65 ? "dobrý" : v.rssi >= -78 ? "střední" : "slabý", v.rssi);
+      c.text(F_S, 8, 136, s);
+    }
+    c.text(F_S, 8, 159, "Podrž 5 s = Wi-Fi"); c.text(F_S, W - 8, 159, "v" FW_VER, 2);
   }
 }
