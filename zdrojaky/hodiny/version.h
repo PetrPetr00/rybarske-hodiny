@@ -1,4 +1,4 @@
 #pragma once
 // Pri kazde nove verzi zvysit oboje; hodiny porovnavaji FW_BUILD s firmware.json na GitHubu.
-#define FW_BUILD 5
-#define FW_VER "1.5"
+#define FW_BUILD 6
+#define FW_VER "1.6"

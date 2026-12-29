@@ -1,10 +1,12 @@
-// Rybarske hodiny - firmware v1.5
+// Rybarske hodiny - firmware v1.6
 // Deska: LaskaKit ESPink v3.6 (ESP32-S3 N16R8), DIP prepinac DISP: 1=ON, 2=OFF
 // Displej GDEY029T71H 168x384, hodiny DS3231 (I2C 0x68), voda DS18B20, tlacitko GPIO 4
 //
 // Jak to bezi: kazdou minutu se probudi, prekresli cas a zase usne. DS3231 drzi UTC a jednou
 // za 10 minut srovna vnitrni cas ESP. Voda: presne po 5 minutach, mezitim kazdou minutu rychla
-// kontrola (9 bitu) a pri zmene hned presne mereni. Obrazovka Voda po stisku meri zive. Na Wi-Fi se zkousi pripojit nejvys jednou za 6 hodin.
+// kontrola (9 bitu) a pri zmene hned presne mereni. Obrazovka Voda po stisku meri zive.
+// V noci (23-5 h) se kresli jen po 5 minutach; stisk tlacitka vrati na 10 minut kresleni kazdou minutu.
+// Na Wi-Fi se zkousi pripojit nejvys jednou za 6 hodin.
 #include <Arduino.h>
 #include <SPI.h>
 #include <Wire.h>
@@ -32,6 +34,8 @@ static const char *TZ_CZ = "CET-1CEST,M3.5.0,M10.5.0/3";
 static const char *AP_NAME = "Rybarske-hodiny";
 static const time_t T_MIN = 1767225600;                // 1. 1. 2026, starsi cas = neplatny
 static const int MV_EMPTY = 3300, MV_RESUME = 3500, MV_WIFI = 3500;
+static const int NIGHT_FROM = 23, NIGHT_TO = 5, NIGHT_STEP = 5;  // nocni uspora: od, do, po kolika minutach
+static const int NIGHT_AWAKE = 600;                    // s po stisku, kdy se v noci kresli normalne
 
 static GxEPD2_290_GDEY029T71H epd(10, 48, 45, 38);
 static Preferences prefs;
@@ -40,7 +44,7 @@ static uint8_t frameBuf[FB];
 // Prezije spanek (ne vypnuti)
 RTC_DATA_ATTR static View cur, shown;
 RTC_DATA_ATTR static bool haveShown = false, timeOk = false, emptyMode = false, btnStuck = false;
-RTC_DATA_ATTR static time_t lastSync = 0, lastTry = 0, refTime = 0;
+RTC_DATA_ATTR static time_t lastSync = 0, lastTry = 0, refTime = 0, lastBtn = 0;
 RTC_DATA_ATTR static float mvAvg = 0;                 // vyhlazene napeti v mV, i zlomky
 RTC_DATA_ATTR static int refPct = -1, infoMin = 0, lastFullHour = -1;
 
@@ -94,6 +98,16 @@ static bool rtcWrite(time_t t) {
   return Wire.endTransmission() == 0;
 }
 
+// Stari krystalu DS3231: 1 dilek = asi 0,1 ppm, kladne cislo hodiny zpomali. Drzi ho zalozni baterie modulu.
+static bool rtcAging(int8_t &v, bool write) {
+  Wire.beginTransmission(0x68);
+  Wire.write(0x10);
+  if (write) { Wire.write((uint8_t)v); return Wire.endTransmission() == 0; }
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(0x68, 1) != 1) return false;
+  v = (int8_t)Wire.read();
+  return true;
+}
+
 static double sysNow() {
   timeval tv;
   gettimeofday(&tv, nullptr);
@@ -104,6 +118,18 @@ static void sysSet(double t) {
   tv.tv_sec = (time_t)t;
   tv.tv_usec = (suseconds_t)((t - (time_t)t) * 1e6);
   settimeofday(&tv, nullptr);
+}
+
+// O kolik sekund jde DS3231 napred proti prave serizenemu casu ESP (na par ms, ceka na prelom sekundy)
+static bool rtcOffset(double &off) {
+  time_t a, b;
+  if (!rtcRead(a)) return false;
+  uint32_t m = millis();
+  do {
+    if (!rtcRead(b) || millis() - m > 1500) return false;
+  } while (b == a);
+  off = b - sysNow();
+  return true;
 }
 
 // Srovna vnitrni cas podle DS3231 (ten umi jen cele sekundy)
@@ -265,6 +291,8 @@ static void fillTime() {
   time_t now = time(nullptr);
   localtime_r(&now, &lt);
   cur.timeOk = timeOk;
+  cur.night = timeOk && (lt.tm_hour >= NIGHT_FROM || lt.tm_hour < NIGHT_TO) && cur.mv <= 4300
+              && (now < lastBtn || now - lastBtn >= NIGHT_AWAKE);
   cur.hh = lt.tm_hour; cur.mm = lt.tm_min; cur.wday = lt.tm_wday;
   cur.year = lt.tm_year + 1900; cur.mon = lt.tm_mon + 1;
   if (cur.day != lt.tm_mday) { cur.wmin = cur.wmax = cur.water; cur.day = lt.tm_mday; }
@@ -296,6 +324,7 @@ static bool connectKnown() {
   String p[2] = {prefs.getString("p0"), prefs.getString("p1")};
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);                                // bez uspory Wi-Fi prijde presny cas bez zpozdeni
   int n = WiFi.scanNetworks();
   for (int k = 0; k < 2; k++) {
     if (!s[k].length()) continue;
@@ -331,7 +360,6 @@ enum SyncRes { SY_OK, SY_NOWIFI, SY_NOTIME, SY_NORTC };
 static SyncRes syncTime() {
   if (timeOk) lastTry = time(nullptr);
   if (!connectKnown()) { wifiOff(); return SY_NOWIFI; }
-  double s0 = sysNow();
   uint32_t m0 = millis();
   sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
   configTzTime(TZ_CZ, "tik.cesnet.cz", "pool.ntp.org", "time.google.com");
@@ -340,18 +368,38 @@ static SyncRes syncTime() {
     ok = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
     if (!ok) delay(20);
   }
-  double diff = sysNow() - (s0 + (millis() - m0) / 1000.0);
   esp_sntp_stop();
   if (!ok || time(nullptr) < T_MIN) { wifiOff(); return SY_NOTIME; }
-  cur.corr = timeOk && fabs(diff) < 30000 ? (int16_t)lround(diff) : 0;
-  // DS3231 se zapisuje presne na prelomu sekundy
-  time_t t = time(nullptr);
-  while (time(nullptr) == t) delayMicroseconds(200);
-  bool w = rtcWrite(time(nullptr));
+  // Skutecna odchylka DS3231 od posledniho zapisu. Po 3 dnech (velka uz po 1) se podle ni doladi
+  // krystal, takze hodiny jdou presneji i dlouho bez Wi-Fi.
+  double off = 0;
+  bool have = rtcOffset(off), w = true;
+  time_t wr = prefs.getLong64("wrT", 0), now = time(nullptr);
+  double span = wr >= T_MIN && now > wr ? now - wr : 0;
+  cur.corr = have && span > 0 && fabs(off) < 300 ? (int16_t)lround(-off * 100) : NOVAL;
+  bool tune = have && (span >= 3 * 86400 || (span >= 86400 && fabs(off) >= 0.25));
+  if (!have || span <= 0 || tune || fabs(off) >= 0.5) {
+    if (tune) {
+      double ppm = off / span * 1e6;
+      int8_t ag;
+      if (fabs(ppm) <= 10 && rtcAging(ag, false)) {    // vic nez 10 ppm neni krystal, ale prestavene hodiny
+        ag = (int8_t)constrain(ag + (int)lround(ppm * 10), -100, 100);
+        rtcAging(ag, true);
+        prefs.putChar("aging", ag);
+      }
+      Serial.printf("DS3231: %.3f s za %.1f dne = %.2f ppm\n", off, span / 86400, ppm);
+    }
+    // zapis presne na prelomu sekundy
+    time_t t = time(nullptr);
+    while (time(nullptr) == t) delayMicroseconds(200);
+    now = time(nullptr);
+    w = rtcWrite(now);
+    prefs.putLong64("wrT", w ? now : 0);
+  }
   timeOk = true;
   lastSync = lastTry = time(nullptr);
   prefs.putLong64("sync", lastSync);
-  prefs.putShort("corr", cur.corr);
+  prefs.putShort("corr100", cur.corr);
   noteSync();
   // nova verze z GitHubu: jen doma (ne pres hotspot u vody) a s baterii aspon na 30 %
   if (homeNet) {
@@ -444,6 +492,7 @@ static void portal() {
 static void handleButton() {
   uint32_t t0 = millis();
   bool hint = false;
+  if (timeOk) lastBtn = time(nullptr);
   while (digitalRead(PIN_BTN) == LOW) {
     uint32_t d = millis() - t0;
     if (d > 15000) { btnStuck = true; return; }
@@ -538,7 +587,7 @@ void setup() {
     strlcpy(cur.text, prefs.getString("s0").c_str(), sizeof cur.text);
     cur.hasNet = prefs.getString("s0").length() || prefs.getString("s1").length();
     lastSync = prefs.getLong64("sync", 0);
-    cur.corr = prefs.getShort("corr", 0);
+    cur.corr = prefs.getShort("corr100", NOVAL);
     if (lastSync) noteSync();
     rtcToSys();
   }
@@ -550,10 +599,10 @@ void setup() {
     double s = fmod(sysNow(), 60.0);
     if (s > 57.0) delay((uint32_t)((60.0 - s) * 1000) + 5);
   }
-  fillTime();
   updateBattery(mv);
+  fillTime();
   cur.live = 0;
-  if (cold || (!btn && cur.mm % 5 == 0)) updateWater();
+  if (cold || (!btn && cur.mm % (cur.night ? 30 : 5) == 0)) updateWater();
   else if (!btn) checkWater();                         // po stisku nezdrzovat
   fillTime();
   if (btn) handleButton();
@@ -603,6 +652,10 @@ void setup() {
   prefs.end();
   double rest = 60.0 - fmod(sysNow(), 60.0);
   if (rest < 0.3) rest += 60;
+  if (cur.night) {                                     // v noci az na dalsi petiminutu (i 5:00 vyjde presne)
+    int next = (int)lround(fmod(sysNow() + rest, 3600.0) / 60.0) % NIGHT_STEP;
+    if (next) rest += (NIGHT_STEP - next) * 60;
+  }
   sleepNow((uint64_t)(rest * 1e6), !btnStuck);
 }
 

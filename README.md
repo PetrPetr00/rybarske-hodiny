@@ -8,6 +8,7 @@ Hodiny na baterku s e-paper displejem a čidlem teploty vody.
 ## Ovládání
 - Krátký stisk: další obrazovka (čas, voda, stav)
 - Podržet 5 s a pustit: nastavení Wi-Fi
+- V noci (23–5 h, na displeji měsíček) se čas překresluje po 5 minutách; stisk ukáže přesný čas a na 10 minut přepne na překreslování každou minutu
 
 ## Zapojení
 | Díl | Piny |
@@ -20,3 +21,6 @@ Hodiny na baterku s e-paper displejem a čidlem teploty vody.
 ## Aktualizace
 Hodiny se jednou denně doma na Wi-Fi podívají do `firmware.json` a novější `firmware.bin` si samy stáhnou (baterie aspoň 30 %).
 První nahrání kabelem: `hodiny_0x0.bin` na adresu 0x0.
+
+## Přesnost
+Při seřízení přes Wi-Fi hodiny změří odchylku DS3231 a zhruba jednou za 3 dny podle ní doladí jeho krystal, aby šly přesně i bez Wi-Fi.

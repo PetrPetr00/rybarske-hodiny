@@ -21,8 +21,9 @@ struct View {
   int16_t pct10;                              // desetiny procenta, jen na obrazovce Stav
   uint8_t estDay, estMon;
   int16_t estDays;                            // -1 = zatim nevim
-  int16_t corr;                               // o kolik s se naposledy seridilo
+  int16_t corr;                               // odchylka hodin v setinach s, NOVAL = nezname
   uint8_t syD, syM, syH, syMi;                // posledni serizeni, syD=0 -> nikdy
+  uint8_t night;                              // nocni uspora, kresli se po 5 minutach
   uint8_t live;                               // prave se meri voda
   uint8_t ip[4];                              // posledni pripojeni, 0 = zatim nebylo
   int8_t rssi;
@@ -81,6 +82,12 @@ static void fmtT(char *o, size_t n, int16_t v, const char *unit) {
   snprintf(o, n, "%s%d,%d%s", v < 0 ? "-" : "", a / 10, a % 10, unit);
 }
 
+// mesicek = nocni uspora
+static void moon(Canvas &c, int x, int y) {
+  for (int j = -8; j <= 8; j++) for (int i = -8; i <= 8; i++)
+    if (i * i + j * j <= 66 && (i - 5) * (i - 5) + (j + 3) * (j + 3) > 50) c.px(x + i, y + j);
+}
+
 static void battery(Canvas &c, const View &v) {
   char s[24];
   if (v.mv > 4300) { c.text(F_S, W - 8, 21, "USB", 2); return; }
@@ -128,6 +135,7 @@ static void render(const View &v, uint8_t *buf) {
   c.text(F_S, 8, 21, s);
   if (v.screen != SC_MAIN) c.text(F_S, 190, 21, hm, 1);
   battery(c, v);
+  if (v.night && v.pct > 15) moon(c, 254, 15);
   c.rect(0, 29, W, 2);
 
   if (v.screen == SC_MAIN) {
@@ -158,7 +166,10 @@ static void render(const View &v, uint8_t *buf) {
     if (v.estDays >= 0) snprintf(s, sizeof s, "Vydrží asi %d dní, do %d. %d.", v.estDays, v.estDay, v.estMon);
     else snprintf(s, sizeof s, "Výdrž: zatím se učí (pár dní)");
     c.text(F_S, 8, 73, s);
-    if (v.syD) snprintf(s, sizeof s, "Seřízeno: %d. %d. v %d:%02d  (%+d s)", v.syD, v.syM, v.syH, v.syMi, v.corr);
+    if (v.syD && v.corr != NOVAL) {
+      int a = v.corr < 0 ? -v.corr : v.corr;
+      snprintf(s, sizeof s, "Seřízeno: %d. %d. v %d:%02d (%s%d,%02d s)", v.syD, v.syM, v.syH, v.syMi, v.corr < 0 ? "-" : "+", a / 100, a % 100);
+    } else if (v.syD) snprintf(s, sizeof s, "Seřízeno: %d. %d. v %d:%02d", v.syD, v.syM, v.syH, v.syMi);
     else snprintf(s, sizeof s, "Seřízeno: ještě ne");
     c.text(F_S, 8, 94, s);
     snprintf(s, sizeof s, "Wi-Fi: %s", v.hasNet ? v.text : "není uložená");
