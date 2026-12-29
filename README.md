@@ -8,7 +8,6 @@ Hodiny na baterku s e-paper displejem a čidlem teploty vody.
 ## Ovládání
 - Krátký stisk: další obrazovka (čas, voda, stav)
 - Podržet 5 s a pustit: nastavení Wi-Fi
-- V noci (23–5 h, na displeji měsíček) se čas překresluje po 5 minutách; stisk ukáže přesný čas a na 10 minut přepne na překreslování každou minutu
 
 ## Zapojení
 | Díl | Piny |

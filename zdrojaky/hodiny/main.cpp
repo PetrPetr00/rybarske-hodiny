@@ -1,11 +1,11 @@
-// Rybarske hodiny - firmware v1.6
+// Rybarske hodiny - firmware v1.7
 // Deska: LaskaKit ESPink v3.6 (ESP32-S3 N16R8), DIP prepinac DISP: 1=ON, 2=OFF
 // Displej GDEY029T71H 168x384, hodiny DS3231 (I2C 0x68), voda DS18B20, tlacitko GPIO 4
 //
 // Jak to bezi: kazdou minutu se probudi, prekresli cas a zase usne. DS3231 drzi UTC a jednou
 // za 10 minut srovna vnitrni cas ESP. Voda: presne po 5 minutach, mezitim kazdou minutu rychla
 // kontrola (9 bitu) a pri zmene hned presne mereni. Obrazovka Voda po stisku meri zive.
-// V noci (23-5 h) se kresli jen po 5 minutach; stisk tlacitka vrati na 10 minut kresleni kazdou minutu.
+// Nocni uspora (kresleni po 5 minutach) je od v1.7 vypnuta, zapne se pres NIGHT_FROM / NIGHT_TO.
 // Na Wi-Fi se zkousi pripojit nejvys jednou za 6 hodin.
 #include <Arduino.h>
 #include <SPI.h>
@@ -34,7 +34,7 @@ static const char *TZ_CZ = "CET-1CEST,M3.5.0,M10.5.0/3";
 static const char *AP_NAME = "Rybarske-hodiny";
 static const time_t T_MIN = 1767225600;                // 1. 1. 2026, starsi cas = neplatny
 static const int MV_EMPTY = 3300, MV_RESUME = 3500, MV_WIFI = 3500;
-static const int NIGHT_FROM = 23, NIGHT_TO = 5, NIGHT_STEP = 5;  // nocni uspora: od, do, po kolika minutach
+static const int NIGHT_FROM = 24, NIGHT_TO = 0, NIGHT_STEP = 5;  // nocni uspora: od, do (24 a 0 = vypnuto), po kolika minutach
 static const int NIGHT_AWAKE = 600;                    // s po stisku, kdy se v noci kresli normalne
 
 static GxEPD2_290_GDEY029T71H epd(10, 48, 45, 38);

@@ -1,4 +1,4 @@
-Rybarske hodiny v1.6
+Rybarske hodiny v1.7
 Core esp32 3.3.10, FQBN esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=default
 Knihovny: GxEPD2 1.6.9, Adafruit GFX, Adafruit BusIO.
 POZOR: v GxEPD2 je upraveny ovladac displeje (nastroje/GxEPD2_290_GDEY029T71H.*, patri do src/gdey):
@@ -13,3 +13,4 @@ v1.3: aktualizace z GitHubu (ota.h). Nova verze: zvysit FW_BUILD a FW_VER ve ver
 v1.4: pripojeni na nejsilnejsi AP, na obrazovce Stav posledni IP a signal.
 v1.5: na obrazovce Stav baterie na desetiny procenta a tisiciny voltu.
 v1.6: doladeni krystalu DS3231 podle odchylky od presneho casu, nocni uspora 23-5 h (kresleni po 5 minutach, stisk = 10 minut normalne), na Stavu odchylka v setinach sekundy.
+v1.7: nocni uspora vypnuta, cas se kresli kazdou minutu i v noci.
